@@ -75,6 +75,8 @@ export default function ChukkaBoard({
   // Worst handicap gap between the two sides in any one chukka, and the number
   // of times someone who asked not to play back-to-back was given back-to-back
   // anyway. Both recompute from the draw, so hand edits show up immediately.
+  // The arena roll that follows chukka n, if any.
+  const rollAfter = (n) => rollsInDraw.find(r => r.after === n) || null;
   const stats = useMemo(() => {
     let worst = 0;
     chukkas.forEach(ck => { worst = Math.max(worst, Math.abs(ck.sumA - ck.sumB)); });
@@ -345,7 +347,7 @@ export default function ChukkaBoard({
               {view === 'cards' ? (
                 chukkas.map((ck, idx) => {
                   const diff = Math.abs(ck.sumA - ck.sumB);
-                  const roll = rollsInDraw.find(r => r.after === ck.number - 1);
+                  const roll = rollAfter(ck.number - 1);
                   return (
                     <React.Fragment key={ck.idx}>
                     {roll && (
@@ -424,16 +426,26 @@ export default function ChukkaBoard({
                         <tr>
                           <th style={{ ...S.th, ...S.thName }}>Rider</th>
                           <th style={S.th}>H</th>
-                          {chukkas.map(ck => (
-                            <th key={ck.idx} style={S.th}>
-                              {ck.number}<small style={S.thTime}>{ck.time}</small>
-                            </th>
-                          ))}
+                          {chukkas.map(ck => {
+                            const roll = rollAfter(ck.number);
+                            return (
+                              <React.Fragment key={ck.idx}>
+                                <th style={S.th}>
+                                  {ck.number}<small style={S.thTime}>{ck.time}</small>
+                                </th>
+                                {roll && (
+                                  <th style={{ ...S.th, ...S.thRoll }} title={`Arena roll ${roll.from}–${roll.to}`}>
+                                    🚜<small style={S.thTime}>{roll.from}</small>
+                                  </th>
+                                )}
+                              </React.Fragment>
+                            );
+                          })}
                           <th style={S.th}>Ck</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {players.map(p => {
+                        {players.map((p, row) => {
                           const clash = stats.clashIds.has(p.id);
                           const got = drawn.get(p.id) || 0;
                           return (
@@ -445,13 +457,22 @@ export default function ChukkaBoard({
                               {chukkas.map((ck, idx) => {
                                 const s = sideOf(ck, p.id);
                                 const next = s === 'A' ? 'B' : s === 'B' ? null : 'A';
+                                const roll = rollAfter(ck.number);
                                 return (
-                                  <td key={ck.idx}
-                                    onClick={() => setCell(idx, p.id, next)}
-                                    title={s ? `${p.name} — ${s === 'A' ? 'Blue' : 'Yellow'}. Click to move to ${next === 'B' ? 'Yellow' : next === 'A' ? 'Blue' : 'out'}.` : `Put ${p.name} into chukka ${ck.number} on Blue`}
-                                    style={{ ...S.tdCell, ...(s === 'A' ? S.cellA : s === 'B' ? S.cellB : null) }}>
-                                    {s === 'A' ? 'B' : s === 'B' ? 'Y' : ''}
-                                  </td>
+                                  <React.Fragment key={ck.idx}>
+                                    <td
+                                      onClick={() => setCell(idx, p.id, next)}
+                                      title={s ? `${p.name} — ${s === 'A' ? 'Blue' : 'Yellow'}. Click to move to ${next === 'B' ? 'Yellow' : next === 'A' ? 'Blue' : 'out'}.` : `Put ${p.name} into chukka ${ck.number} on Blue`}
+                                      style={{ ...S.tdCell, ...(s === 'A' ? S.cellA : s === 'B' ? S.cellB : null) }}>
+                                      {s === 'A' ? 'B' : s === 'B' ? 'Y' : ''}
+                                    </td>
+                                    {/* The roll: one column, its time at the head, no play in it. */}
+                                    {roll && row === 0 && (
+                                      <td rowSpan={players.length + 2} style={S.tdRoll} aria-label={`Arena roll ${roll.from} to ${roll.to}`}>
+                                        <span style={S.rollWord}>Roll</span>
+                                      </td>
+                                    )}
+                                  </React.Fragment>
                                 );
                               })}
                               <td style={{ ...S.tdFoot, ...(got < p.chukkas ? S.tdShort : null) }}>{got}/{p.chukkas}</td>
@@ -462,9 +483,12 @@ export default function ChukkaBoard({
                           <td style={{ ...S.tdName, ...S.tdFootName }}>Handicap each side</td>
                           <td style={S.tdH} />
                           {chukkas.map(ck => (
-                            <td key={ck.idx} style={{ ...S.tdFoot, ...(ck.sumA === ck.sumB ? S.tdEven : null) }}>
-                              {fmtH(ck.sumA)}/{fmtH(ck.sumB)}
-                            </td>
+                            <React.Fragment key={ck.idx}>
+                              <td style={{ ...S.tdFoot, ...(ck.sumA === ck.sumB ? S.tdEven : null) }}>
+                                {fmtH(ck.sumA)}/{fmtH(ck.sumB)}
+                              </td>
+                              {rollAfter(ck.number) && !players.length && <td rowSpan={2} style={S.tdRoll} />}
+                            </React.Fragment>
                           ))}
                           <td style={S.tdFoot} />
                         </tr>
@@ -676,6 +700,9 @@ const styles = {
   warnSub: { fontSize: 11, opacity: 0.85, marginTop: 3 },
 
   roll: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, margin: '-2px 0 10px', padding: '7px 12px', border: '1px dashed var(--line)', borderRadius: 9, fontSize: 12, color: 'var(--muted)' },
+  thRoll: { background: 'var(--burgundy-deep, var(--burgundy))', width: 34 },
+  tdRoll: { background: '#ece4d2', border: '1px solid var(--line)', textAlign: 'center', verticalAlign: 'middle', width: 34, padding: 0 },
+  rollWord: { writingMode: 'vertical-rl', textOrientation: 'upright', letterSpacing: '3px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: '#1c1612' },
   rollLabel: { fontSize: 10.5, fontWeight: 700, letterSpacing: '1.4px', textTransform: 'uppercase', color: 'var(--gold)' },
   card: { background: '#fff', border: '1px solid var(--line)', borderRadius: 9, marginBottom: 10 },
   cardHead: { display: 'flex', alignItems: 'center', gap: 9, padding: '8px 13px', borderBottom: '1px solid var(--line)' },

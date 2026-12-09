@@ -136,7 +136,14 @@ export const LUX_CSS = `
 .polo-app.lux .wa-card { background: var(--lux-card); border-color: var(--line); }
 .polo-app.lux .edit-hint { color: var(--muted); }
 /* The printed-style draw table keeps its paper look: it is what gets exported. */
-.polo-app.lux .captain-table-wrap { background: #fff; border-radius: 12px; color: #1c1612; }
+/* Its own variables go back to their paper values inside it, or the names on
+   alternate rows, the times and the totals come out pale on pale. */
+.polo-app.lux .captain-table-wrap {
+  background: #fff; border-radius: 12px; color: #1c1612;
+  --ink: #1c1612; --muted: #6b5e4e; --line: #d4c8a8;
+  --cream-warm: #e9dec3; --cream-pale: #faf5e6;
+  --burgundy: ${TERMS_CLUB.burgundy || K.burg};
+}
 
 /* Classes in the app's stylesheet that colour text or borders burgundy. */
 .polo-app.lux .chukka-pill, .polo-app.lux .step-count, .polo-app.lux .chukka-num,
