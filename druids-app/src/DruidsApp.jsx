@@ -1451,6 +1451,7 @@ const [ponyHire, setPonyHire] = useState(false);  // signup: needs to hire a pon
 
   // Manual schedule editing
   const [activePlayer, setActivePlayer] = useState(null); // { chukkaIdx, playerId } | null
+  const [cellPick, setCellPick] = useState(null); // draw table cell being set: { idx, playerId } | null
   const [addingTo, setAddingTo] = useState(null);          // chukkaIdx where "+ Add" picker is open
   const [manualCount, setManualCount] = useState('');       // chukkas for a draw built by hand
   const [editingAvailId, setEditingAvailId] = useState(null); // player id whose avail window is being edited
@@ -6601,6 +6602,21 @@ const [ponyHire, setPonyHire] = useState(false);  // signup: needs to hire a pon
         .captain-table tbody tr:nth-child(even) td.name-cell {
           background: var(--cream-pale);
         }
+        /* The name stays in view while a wide draw scrolls sideways. */
+        .captain-table tbody td.name-cell { position: sticky; left: -16px; z-index: 1; background: white; box-shadow: inset -1px 0 0 var(--line), 2px 0 4px rgba(0,0,0,0.06); }
+        .captain-table td.cell-tap { cursor: pointer; min-width: 44px; height: 32px; }
+        @media (hover: hover) { .captain-table td.cell-tap:hover { outline: 2px solid var(--gold); outline-offset: -2px; } }
+        .captain-table td.cell-picked { outline: 2px solid var(--burgundy); outline-offset: -2px; }
+        .cell-pick {
+          display: flex; flex-direction: column; align-items: center; gap: 2px;
+          padding: 14px 10px; border-radius: 6px; font-family: 'Fraunces', serif; font-size: 17px;
+          font-weight: 700; cursor: pointer; border: 2px solid transparent;
+        }
+        .cell-pick small { font-family: 'Outfit', sans-serif; font-size: 11px; font-weight: 500; opacity: 0.75; }
+        .cell-pick.pick-blue { background: #2a4a6e; color: #fff; }
+        .cell-pick.pick-two { background: #f2c230; color: #1c1612; border-color: #c99a10; }
+        .cell-pick.pick-out { background: transparent; color: var(--danger); border-color: var(--line); font-size: 14px; flex-direction: row; justify-content: center; }
+        .cell-pick.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
 
         /* Share modal */
         .share-backdrop {
@@ -8495,7 +8511,19 @@ const [ponyHire, setPonyHire] = useState(false);  // signup: needs to hire a pon
                                   const inA = ck.teamA.find(x => x.id === p.id);
                                   const inB = ck.teamB.find(x => x.id === p.id);
                                   const cls = inA ? 'blue-cell' : inB ? 'yellow-cell' : 'empty-cell';
-                                  return (
+                                  // A captain taps any cell to put the rider on Blue or Yellow
+                                  // for that chukka, or take them out — the desktop grid's job,
+                                  // done here with a picker so it works on a phone.
+                                  const picked = cellPick && cellPick.idx === c.i && cellPick.playerId === p.id;
+                                  return captainMode ? (
+                                    <td key={k} className={`${cls} cell-tap${picked ? ' cell-picked' : ''}`}
+                                      role="button" tabIndex={0}
+                                      aria-label={`${p.name}, chukka ${ck.number}: ${inA ? 'Blue' : inB ? 'Yellow' : 'not playing'}. Change`}
+                                      onClick={() => setCellPick({ idx: c.i, playerId: p.id })}
+                                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCellPick({ idx: c.i, playerId: p.id }); } }}>
+                                      {inA ? 'B' : inB ? 'Y' : ''}
+                                    </td>
+                                  ) : (
                                     <td key={k} className={cls}>
                                       {inA ? 'B' : inB ? 'Y' : ''}
                                     </td>
@@ -8516,7 +8544,7 @@ const [ponyHire, setPonyHire] = useState(false);  // signup: needs to hire a pon
                           </tfoot>
                         </table>
                         <div style={{ fontSize: '11px', color: 'var(--muted)', textAlign: 'center', marginTop: '4px', paddingBottom: '8px' }} className="display-italic">
-                          B = Blue · W = White · Scroll sideways to see all chukkas
+                          B = Blue · Y = Yellow · Scroll sideways to see all chukkas{captainMode ? ' · Tap a square to change it' : ''}
                         </div>
                       </div>
                     );
@@ -10779,6 +10807,47 @@ const [ponyHire, setPonyHire] = useState(false);  // signup: needs to hire a pon
         {privacyOpen && !actionPage && (
           <TermsSheet doc="privacy" onClose={() => setPrivacyOpen(false)} onOpenTerms={() => { setPrivacyOpen(false); setTermsOpen(true); }} />
         )}
+
+        {/* Draw table: set one rider's side for one chukka */}
+        {cellPick && captainMode && schedule && schedule.chukkas[cellPick.idx] && (() => {
+          const ck = schedule.chukkas[cellPick.idx];
+          const p = players.find(x => x.id === cellPick.playerId);
+          if (!p) return null;
+          const side = ck.teamA.some(x => x.id === p.id) ? 'A' : ck.teamB.some(x => x.id === p.id) ? 'B' : null;
+          const set = (v) => { setChukkaCell(cellPick.idx, p.id, v); setCellPick(null); };
+          const opts = [
+            { v: 'A', label: 'Blue', n: ck.teamA.length, cls: 'pick-blue' },
+            { v: 'B', label: 'Yellow', n: ck.teamB.length, cls: 'pick-two' },
+          ];
+          return (
+            <div className="share-backdrop" onClick={() => setCellPick(null)}>
+              <div className="share-modal cell-sheet" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '360px' }}>
+                <div className="share-head">
+                  <h3>{p.name} · Chukka {ck.number}</h3>
+                  <button className="share-close" onClick={() => setCellPick(null)} aria-label="Close">×</button>
+                </div>
+                <div className="share-body">
+                  <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '12px' }}>
+                    {ck.time} · Blue {ck.teamA.length} ({fmtH(ck.sumA)}) v Yellow {ck.teamB.length} ({fmtH(ck.sumB)})
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    {opts.map(o => (
+                      <button key={o.v} type="button" className={`cell-pick ${o.cls}${side === o.v ? ' on' : ''}`}
+                        aria-pressed={side === o.v} onClick={() => set(o.v)}>
+                        {o.label}{side === o.v ? ' ✓' : ''}
+                        <small>{o.n} playing</small>
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" className={`cell-pick pick-out${side === null ? ' on' : ''}`}
+                    aria-pressed={side === null} onClick={() => set(null)} style={{ width: '100%', marginTop: '10px' }}>
+                    Not playing this chukka{side === null ? ' ✓' : ''}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Confirmation modal — used for destructive actions (Clear roster, Replace roster) */}
         {confirmModal && (
