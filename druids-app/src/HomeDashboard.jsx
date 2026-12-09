@@ -981,7 +981,7 @@ function TournamentSheet({ me, tour, initialId, edit, onClose, onOpenTerms, onOp
       while (rs.length < 4) rs.push(blankRow());
       return rs;
     }
-    const self = tour.find(me.name) || { name: me.name, handicap: me.handicapRaw == null ? '' : String(me.handicapRaw), member: null };
+    const self = tour.find(me.name, edit ? edit.fixtureId : initialId) || { name: me.name, handicap: me.handicapRaw == null ? '' : String(me.handicapRaw), member: null };
     return [{ name: self.name, handicap: self.handicap, member: self.member }, blankRow(), blankRow(), blankRow()];
   });
   const [mobile, setMobile] = useState(edit && edit.mobile ? edit.mobile : me.mobile || '');
@@ -1013,14 +1013,21 @@ function TournamentSheet({ me, tour, initialId, edit, onClose, onOpenTerms, onOp
   const teamHandicap = named.reduce((n, r) => n + (r.handicap === '' || isNaN(Number(r.handicap)) ? 0 : Number(r.handicap)), 0);
 
   const setRow = (i, patch) => { setError(''); setRows(rs => rs.map((r, k) => (k === i ? { ...r, ...patch } : r))); };
+  // A tournament in the arena season takes players' arena handicaps, so a
+  // player's figure is looked up against the tournament chosen.
+  const fxKey = fx ? fx.id : null;
+  useEffect(() => {
+    if (edit || !fxKey) return;
+    setRows(rs => rs.map(r => { const hit = r.name.trim() && tour.find(r.name, fxKey); return hit ? { ...r, handicap: hit.handicap } : r; }));
+  }, [fxKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const typeName = (i, v) => {
-    const hit = tour.find(v);
+    const hit = tour.find(v, fxKey);
     setRow(i, hit ? { name: v, handicap: hit.handicap, member: hit.member } : { name: v, member: null });
   };
   const pick = (i, p) => { setRow(i, { name: p.name, handicap: p.handicap, member: p.member }); setFocusRow(-1); };
   const pickTeam = (name) => {
     setTeam(name); setError('');
-    const t = tour.known(name);
+    const t = tour.known(name, fxKey);
     if (t && t.players.length) {
       const squad = t.players.slice(0, MAX_SQUAD).map(p => ({ name: p.name, handicap: p.handicap, member: p.member }));
       while (squad.length < 4) squad.push(blankRow());
@@ -1218,7 +1225,7 @@ function TournamentSheet({ me, tour, initialId, edit, onClose, onOpenTerms, onOp
               <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <legend className="hd-eyebrow" style={{ marginBottom: '8px' }}>Players{fx.days > 1 ? <span style={{ textTransform: 'none', letterSpacing: 0, marginLeft: '8px' }}>&middot; the same team both days</span> : null}</legend>
                 {rows.map((r, i) => {
-                  const sugg = focusRow === i ? tour.suggest(r.name, taken.filter((_, k) => k !== i)) : [];
+                  const sugg = focusRow === i ? tour.suggest(r.name, taken.filter((_, k) => k !== i), fxKey) : [];
                   return (
                     <div key={i} style={{ background: 'var(--hd-card)', border: '1px solid var(--hd-line)', borderRadius: '14px', padding: '10px' }}>
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
