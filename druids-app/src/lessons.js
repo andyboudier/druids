@@ -33,7 +33,43 @@ export const MAX_HOURS = 4;      // longest single booking we will offer
 // eight anywhere else — the same numbers the chukka days cap at.
 export const ARENA_MAX = 6;
 export const FIELD_MAX = 8;
-export const groundCap = (ground) => (String(ground || '').trim().toLowerCase().includes('arena') ? ARENA_MAX : FIELD_MAX);
+export const isArena = (ground) => String(ground || '').trim().toLowerCase().includes('arena');
+export const groundCap = (ground) => (isArena(ground) ? ARENA_MAX : FIELD_MAX);
+
+// Lesson times go on the half hour.
+export const LESSON_STEP = 30;
+// The arena is rolled for a quarter of an hour after each lesson. A lesson
+// on the Arena has it unless the admin switches it off (`arenaRoll: false`);
+// other grounds never do. The next lesson on the same ground cannot start
+// until the roll is done — `rollConflict` is the check the editor makes.
+export const ARENA_ROLL_MINS = 15;
+export const lessonRollOn = (slot) => !!slot && isArena(slot.ground) && slot.arenaRoll !== false && !isClubSession(slot);
+export const lessonRoll = (slot) => (lessonRollOn(slot) ? ARENA_ROLL_MINS : 0);
+
+// Why this lesson cannot go where it is on the Arena — it starts while the
+// lesson before is still being rolled after, or its own roll runs into the
+// next — or null. Lessons that genuinely overlap are left to the admin, as
+// they always were (two coaches can share the arena).
+export function rollConflict(slots, slot) {
+  if (!slot || !isArena(slot.ground) || isClubSession(slot)) return null;
+  const a = parseHM(slot.start), b = parseHM(slot.end);
+  if (a === null || b === null) return null;
+  const g = (x) => String((x && x.ground) || '').trim().toLowerCase();
+  for (const o of slots || []) {
+    if (!o || o.id === slot.id || o.date !== slot.date || g(o) !== g(slot) || isClubSession(o)) continue;
+    const oa = parseHM(o.start), ob = parseHM(o.end);
+    if (oa === null || ob === null || (oa < b && a < ob)) continue;
+    if (lessonRollOn(o) && a >= ob && a < ob + ARENA_ROLL_MINS) {
+      const at = Math.ceil((ob + ARENA_ROLL_MINS) / LESSON_STEP) * LESSON_STEP;
+      return `The arena is rolled after the ${o.start}–${o.end} lesson until ${fmtHM(ob + ARENA_ROLL_MINS)}. Start at ${fmtHM(at)} or later, or untick that lesson's roll.`;
+    }
+    if (lessonRollOn(slot) && oa >= b && oa < b + ARENA_ROLL_MINS) {
+      const by = Math.floor((oa - ARENA_ROLL_MINS) / LESSON_STEP) * LESSON_STEP;
+      return `The ${o.start}–${o.end} lesson starts before this one's arena roll is done (${fmtHM(b + ARENA_ROLL_MINS)}). Finish by ${fmtHM(by)}, or untick the roll.`;
+    }
+  }
+  return null;
+}
 
 // ── Times ───────────────────────────────────────────────────────────────────
 
@@ -110,6 +146,7 @@ export const blankSlot = (date) => ({
   group: true,
   minGroup: MIN_GROUP,
   maxGroup: MAX_GROUP,
+  arenaRoll: true,      // only counts on the Arena — see lessonRollOn
   note: '',
   bookings: [],
 });
