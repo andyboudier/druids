@@ -1915,6 +1915,10 @@ const [ponyHire, setPonyHire] = useState(false);  // signup: needs to hire a pon
     if (myPlayer && myPlayer.name) return;
     if (askedProfileFor.current === auth.user.uid) return;
     askedProfileFor.current = auth.user.uid;
+    // Signing in from Home: Home's own sheet has already moved to its profile
+    // step, so opening this one too stacked two identical sheets. (homeAuth is
+    // declared further down; the effect runs after render, when it is set.)
+    if (homeAuth) return;
     openSignIn('profile');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth.enabled, auth.ready, auth.user && auth.user.uid, auth.profile, myPlayer, loaded]);
