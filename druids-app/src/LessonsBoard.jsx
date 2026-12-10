@@ -8,6 +8,7 @@ import {
   windowHours, isoOf,
   isClubSession, clubSessionBookings, clubSessionPlaces, clubSessionSpots,
   clubSessionBlockedReason, fmtHM, groundCap,
+  rollOn, rollUntil, rollClash, LESSON_ROLL_MINS,
 } from './lessons';
 
 // The lessons diary: a week of lessons and what is still open in each. See
@@ -130,6 +131,7 @@ function BookSheet({ slot, session, who, canPickPlayer, multi = false, players, 
       <div style={S.h}>{TYPE_LABEL[session.type]} lesson · {session.hours} hour{session.hours === 1 ? '' : 's'}</div>
       <div style={{ fontSize: '15px', margin: '4px 0 2px' }}>{dateLabel(slot.date)}, {rangeLabel(session.start, session.hours)}</div>
       {slot.coach && <div style={S.hint}>with {slot.coach}</div>}
+      {rollUntil(slot) && <div style={S.hint}>Then the arena is rolled until {rollUntil(slot)}.</div>}
       {session.type === 'group' && (
         <div style={{ ...S.hint, marginTop: '4px' }}>
           {session.joined} of {session.max} booked · {session.needs > 0
@@ -280,7 +282,7 @@ function SessionSheet({ slot, kind, who, canPickPlayer, players, quote, onCancel
 
 // ── The captain's window editor ─────────────────────────────────────────────
 
-function SlotEditor({ draft, setDraft, clubSessions, grounds = [], onSave, onDelete, onCancel }) {
+function SlotEditor({ draft, setDraft, clubSessions, grounds = [], slots = [], onSave, onDelete, onCancel }) {
   const [error, setError] = useState('');
   const set = (k) => (e) => {
     const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
@@ -332,6 +334,11 @@ function SlotEditor({ draft, setDraft, clubSessions, grounds = [], onSave, onDel
     if ((kind || draft.group) && Number(draft.maxGroup) > cap) { setError(`${draft.ground} takes at most ${cap} riders.`); return; }
     if (parseHM(draft.start) === null || parseHM(draft.end) === null) { setError('Times need to look like 14:00.'); return; }
     if (hours < 1) { setError('The window needs to be at least a whole hour, and end after it starts.'); return; }
+    if (!kind && (parseHM(draft.end) - parseHM(draft.start)) % 60) { setError('A lesson runs whole hours — 10:30 to 11:30, say.'); return; }
+    if (!kind) {
+      const other = rollClash(slots, draft);
+      if (other) { setError(`${draft.ground} is rolled for ${LESSON_ROLL_MINS} minutes between lessons, and the ${other.start}–${other.end} lesson is too close. Leave ${LESSON_ROLL_MINS} minutes between them.`); return; }
+    }
     if (kind) {
       const places = Number(draft.maxGroup) || Number(kind.places) || MAX_GROUP;
       if (places < 1) { setError('A session needs at least one place.'); return; }
@@ -368,11 +375,11 @@ function SlotEditor({ draft, setDraft, clubSessions, grounds = [], onSave, onDel
         </div>
         <div style={{ flex: '0 1 90px' }}>
           <label style={S.label} htmlFor="ls-start">From</label>
-          <input id="ls-start" className="input-field" type="time" step="3600" value={draft.start} onChange={setStart} style={{ width: '100%', padding: '9px', fontSize: '13px' }} />
+          <input id="ls-start" className="input-field" type="time" step="1800" value={draft.start} onChange={setStart} style={{ width: '100%', padding: '9px', fontSize: '13px' }} />
         </div>
         <div style={{ flex: '0 1 90px' }}>
           <label style={S.label} htmlFor="ls-end">To</label>
-          <input id="ls-end" className="input-field" type="time" step="3600" value={draft.end} onChange={set('end')} disabled={!!kind}
+          <input id="ls-end" className="input-field" type="time" step="1800" value={draft.end} onChange={set('end')} disabled={!!kind}
             style={{ width: '100%', padding: '9px', fontSize: '13px', opacity: kind ? 0.6 : 1 }} />
         </div>
       </div>
@@ -380,7 +387,7 @@ function SlotEditor({ draft, setDraft, clubSessions, grounds = [], onSave, onDel
         <div style={{ ...S.hint, marginTop: '6px' }}>
           {kind
             ? `${kind.label} runs ${kind.hours} hour${kind.hours === 1 ? '' : 's'} — ${kind.chukkas} chukkas — so the finish follows the start.`
-            : `One ${hours}-hour lesson, booked whole. The first booking decides whether it runs as an individual or a group lesson.`}
+            : `One ${hours}-hour lesson, booked whole. The first booking decides whether it runs as an individual or a group lesson.${rollOn(draft) ? ` The arena is rolled for ${LESSON_ROLL_MINS} minutes after it.` : ''}`}
         </div>
       )}
 
@@ -416,6 +423,11 @@ function SlotEditor({ draft, setDraft, clubSessions, grounds = [], onSave, onDel
               <input type="checkbox" checked={draft.group} onChange={set('group')} /> Group
             </label>
           </div>
+          {/* On by default on the arena; the captain can switch it either way. */}
+          <label style={{ ...S.row, gap: '6px', fontSize: '13px', cursor: 'pointer', marginTop: '8px' }}>
+            <input type="checkbox" checked={rollOn(draft)} onChange={(e) => { setDraft(d => ({ ...d, roll: e.target.checked })); setError(''); }} />
+            Roll the arena for {LESSON_ROLL_MINS} minutes after the lesson
+          </label>
           {draft.group && (
             <div style={{ ...S.row, marginTop: '8px' }}>
               <label style={{ fontSize: '12px', color: 'var(--muted)' }} htmlFor="ls-min">Group size: at least</label>
@@ -542,7 +554,7 @@ function SlotCard({ slot, filter, rates, captainMode, onPick, onEdit, onRemoveBo
           <div style={{ fontSize: '13px', color: 'var(--muted)' }}>{slot.start}–{slot.end}</div>
           <div style={{ fontSize: '16px', fontWeight: 600, margin: '2px 0' }}>{title}</div>
           {slot.coach && <div style={{ fontSize: '13px', color: 'var(--muted)' }}>with {slot.coach}</div>}
-          {slot.ground && <div style={{ fontSize: '12px', color: 'var(--muted)' }}>📍 {slot.ground}</div>}
+          {slot.ground && <div style={{ fontSize: '12px', color: 'var(--muted)' }}>📍 {slot.ground}{rollOn(slot) ? ` · rolled until ${rollUntil(slot)}` : ''}</div>}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '5px' }}>
           <span style={S.badge(badge[1])}>{badge[0]}</span>
@@ -813,7 +825,7 @@ export default function LessonsBoard({
       {note && <div style={{ ...S.hint, color: 'var(--burgundy)', marginBottom: '10px' }}>{note}</div>}
 
       {editing && (
-        <SlotEditor draft={editing} setDraft={setEditing} clubSessions={clubSessions} grounds={grounds} onSave={saveSlot}
+        <SlotEditor draft={editing} setDraft={setEditing} clubSessions={clubSessions} grounds={grounds} slots={slots} onSave={saveSlot}
           onDelete={editing.id ? deleteSlot : null} onCancel={() => setEditing(null)} />
       )}
 

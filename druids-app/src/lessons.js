@@ -33,7 +33,22 @@ export const MAX_HOURS = 4;      // longest single booking we will offer
 // eight anywhere else — the same numbers the chukka days cap at.
 export const ARENA_MAX = 6;
 export const FIELD_MAX = 8;
-export const groundCap = (ground) => (String(ground || '').trim().toLowerCase().includes('arena') ? ARENA_MAX : FIELD_MAX);
+const onArena = (ground) => String(ground || '').trim().toLowerCase().includes('arena');
+export const groundCap = (ground) => (onArena(ground) ? ARENA_MAX : FIELD_MAX);
+
+// Lessons start on the half hour; their lengths stay whole hours, because
+// the rate card prices hours.
+export const START_STEP = 30;
+
+// On the arena the surface is rolled for 15 minutes after every lesson, so
+// the next lesson there cannot start until the roll is done. `roll` on the
+// slot is the captain's choice; a slot that never made one follows its
+// ground (on for the arena).
+export const LESSON_ROLL_MINS = 15;
+export const rollOn = (slot) => (slot && typeof slot.roll === 'boolean' ? slot.roll : onArena(slot && slot.ground));
+export const rollMins = (slot) => (rollOn(slot) ? LESSON_ROLL_MINS : 0);
+// "11:15" — when the roll after this lesson ends, or '' with no roll.
+export const rollUntil = (slot) => (rollMins(slot) && parseHM(slot.end) !== null ? fmtHM(parseHM(slot.end) + rollMins(slot)) : '');
 
 // ── Times ───────────────────────────────────────────────────────────────────
 
@@ -103,6 +118,9 @@ export const blankSlot = (date) => ({
   end: '11:00',
   coach: '',
   ground: '',
+  // The arena roll after the lesson: null follows the ground (on for the
+  // arena), true or false is the captain's choice.
+  roll: null,
   // Empty means a coaching lesson, booked whole. A kind makes this a
   // club session instead — see "Club sessions" below.
   kind: '',
@@ -138,6 +156,7 @@ export const normaliseSlot = (raw) => {
     start: fmtHM(parseHM(raw.start) ?? 600),
     end: fmtHM(parseHM(raw.end) ?? 720),
     kind: String(raw.kind || '').trim(),
+    roll: typeof raw.roll === 'boolean' ? raw.roll : null,
     // A club session is one block at one price with its own places, so it is
     // never also offered as an individual or group lesson — otherwise the
     // same evening could be sold twice.
@@ -149,6 +168,25 @@ export const normaliseSlot = (raw) => {
   };
   return windowHours(slot) > 0 ? slot : null;
 };
+
+// Another lesson on the same ground and day that starts during this one's
+// roll, or during whose roll this one would start — or null. Lessons that
+// simply overlap are left to the captain, as before: two coaches can share a
+// field.
+export function rollClash(slots, slot) {
+  if (!slot || isClubSession(slot)) return null;
+  const g = String(slot.ground || '').trim().toLowerCase();
+  const a0 = parseHM(slot.start), a1 = parseHM(slot.end);
+  if (a0 === null || a1 === null) return null;
+  for (const o of slots || []) {
+    if (!o || o.id === slot.id || o.date !== slot.date || isClubSession(o)) continue;
+    if (String(o.ground || '').trim().toLowerCase() !== g) continue;
+    const b0 = parseHM(o.start), b1 = parseHM(o.end);
+    if (b0 === null || b1 === null || (a0 < b1 && b0 < a1)) continue;
+    if ((b0 >= a1 && b0 < a1 + rollMins(slot)) || (a0 >= b1 && a0 < b1 + rollMins(o))) return o;
+  }
+  return null;
+}
 
 export const normaliseSlots = (raw) => {
   let arr = raw;

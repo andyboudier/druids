@@ -872,7 +872,9 @@ const styles = {
   mHead: { display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderBottom: '1px solid var(--line)', flexWrap: 'wrap' },
   slots: { display: 'grid', gridTemplateColumns: '1fr 78px 1fr', padding: '10px 12px 12px', alignItems: 'stretch' },
   slot: { border: '1px solid var(--line)', borderRadius: 8, padding: '8px 10px', minHeight: 104 },
-  slotA: { background: 'var(--white-team)', borderColor: 'var(--white-team-border)' },
+  // The White side's fill stays pale in the dark theme, where inherited text
+  // is cream: set the text dark, as ChukkaBoard's sideB does.
+  slotA: { background: 'var(--white-team)', color: '#1c1612', borderColor: 'var(--white-team-border)' },
   slotB: { background: 'var(--blue)', color: '#fff', borderColor: 'var(--blue)' },
   slotEmpty: { background: 'var(--cream-warm)', borderStyle: 'dashed', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)' },
   slotOver: { borderColor: 'var(--gold-bright)', boxShadow: 'inset 0 0 0 2px rgba(251,180,21,0.35)' },
